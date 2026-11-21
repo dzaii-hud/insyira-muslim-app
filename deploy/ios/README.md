@@ -28,10 +28,8 @@ Yang sudah siap di dalam repo (tidak perlu diurus lagi):
 
 Yang **masih manual**:
 
-- Endpoint hapus akun **belum ter-deploy** ke server produksi (Bagian 6.6).
-  Kodenya sudah ada di repo backend, tapi `DELETE /api/auth/account` masih
-  menjawab 404 sampai server mengambil versi terbaru.
-- Akun Apple Developer Program — belum dimiliki.
+- Akun Apple Developer Program — belum dimiliki. Ini satu-satunya penghalang
+  tersisa sebelum build bisa dikirim ke TestFlight.
 
 ---
 
@@ -367,7 +365,7 @@ dengan template). Dua perubahannya:
 Jangan hapus keduanya. Kalau nanti `flutter create .` dijalankan ulang atau
 project dibuat dari nol, bagian ini harus dipasang lagi.
 
-### 6.6 Hapus akun di dalam aplikasi — ⚠️ sisi aplikasi sudah, backend belum
+### 6.6 Hapus akun di dalam aplikasi — ✅ sudah beres (aplikasi + server)
 
 Apple (guideline 5.1.1(v)) **menolak** aplikasi yang punya pendaftaran akun
 tapi hanya menyediakan *tautan* ke halaman web untuk menghapus akun.
@@ -383,42 +381,27 @@ tapi hanya menyediakan *tautan* ke halaman web untuk menghapus akun.
   login. Kalau server menolak, pengguna **tetap** login supaya bisa
   mencoba lagi.
 
-**Sisi backend — ⚠️ ini yang harus ditambahkan (Laravel):**
+**Sisi backend — ✅ sudah ter-deploy ke server produksi:**
 
-```php
-// routes/api.php
-Route::middleware('auth:sanctum')->delete('/auth/account', [AuthController::class, 'hapusAkun']);
+- Lokasi aplikasi di server Hostinger: `/home/u766922703/insyira_api`
+  (bukan folder `public_html/api` — itu hanya folder `public`).
+- `DELETE /api/auth/account` sudah aktif dan diuji ujung-ke-ujung pada
+  21 Nov 2026: daftar akun → hapus → `200`, token lama jadi `401`, login
+  ulang akun yang sama jadi `422`.
+- Cadangan berkas sebelum diubah ada di servernya:
+  `routes/api.php.bak-*` dan `app/Http/Controllers/Api/AuthController.php.bak-*`.
 
-// app/Http/Controllers/Api/AuthController.php
-public function hapusAkun(Request $request)
-{
-    $user = $request->user();
+Catatan penting saat mengubah backend lagi:
 
-    // Hapus data milik user lebih dulu kalau tabelnya tidak memakai
-    // foreign key onDelete('cascade'). Sesuaikan dengan skema yang ada.
-    $user->tokens()->delete();
-    $user->delete();
-
-    return response()->json(['message' => 'Akun berhasil dihapus.']);
-}
-```
-
-Yang perlu dipastikan:
-
-1. Endpoint mengembalikan **200** saat berhasil.
-2. Semua data terkait user (token, catatan fawaidh, runtutan dzikir, dsb.)
-   ikut terhapus — reviewer bisa memeriksa ini.
-3. Endpoint menolak permintaan tanpa token (401), dan **tidak** menghapus
-   akun pengguna lain.
-
-Cara mengujinya sebelum kirim ke App Store:
-
-```bash
-TOKEN=<token-login-dari-aplikasi>
-curl -X DELETE https://api.pusatoleolehpekanbaru.id/api/auth/account \
-  -H "Accept: application/json" \
-  -H "Authorization: Bearer $TOKEN" -i
-```
+1. Server **memakai cache rute** (`bootstrap/cache/routes-v7.php`). Setelah
+   mengubah `routes/*.php`, cache itu **wajib dihapus**, kalau tidak rute baru
+   tidak terbaca. Bisa dengan `php artisan route:clear`, atau langsung hapus
+   berkas `bootstrap/cache/routes-v7.php`.
+2. PHP CLI di server adalah 8.3, sedangkan aplikasi butuh ≥ 8.4.1, sehingga
+   `php artisan` menolak jalan. Hapus berkas cache secara manual adalah jalan
+   pintas yang aman.
+3. Web tetap memakai PHP 8.4 (`x-powered-by: PHP/8.4.28`), jadi aplikasi
+   berjalan normal.
 
 Halaman web `hapus-akun.html` tetap boleh dipertahankan sebagai penjelasan
 tambahan, tapi tidak bisa menggantikan tombol di dalam aplikasi.
