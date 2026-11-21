@@ -28,10 +28,10 @@ Yang sudah siap di dalam repo (tidak perlu diurus lagi):
 
 Yang **masih manual**:
 
-- Login Google di iOS (Bagian 6.3) — isi dua nilai placeholder, butuh OAuth
-  client dari Google Cloud Console milikmu.
-- Endpoint hapus akun di backend (Bagian 6.6) — kode aplikasinya sudah selesai,
-  Laravel-nya yang belum ada.
+- Endpoint hapus akun **belum ter-deploy** ke server produksi (Bagian 6.6).
+  Kodenya sudah ada di repo backend, tapi `DELETE /api/auth/account` masih
+  menjawab 404 sampai server mengambil versi terbaru.
+- Akun Apple Developer Program — belum dimiliki.
 
 ---
 
@@ -302,42 +302,31 @@ brew install ffmpeg       # sekali saja
 ffmpeg -y -i assets/audios/adzan.mp3 -t 29 -ar 22050 -ac 1 -c:a pcm_s16le ios/Runner/adzan.caf
 ```
 
-### 6.3 Login Google — ⚠️ ini yang masih manual
+### 6.3 Login Google — ✅ sudah beres
 
-Login Google di iOS butuh "OAuth client" tipe **iOS** dari Google Cloud
-Console (yang ada sekarang hanya tipe Web/Android).
+OAuth client tipe **iOS** sudah dibuat di Google Cloud Console:
 
-1. Buka <https://console.cloud.google.com/apis/credentials> dengan akun pemilik
-   project `38106971142`.
-2. **Create Credentials → OAuth client ID → Application type: iOS**.
-3. **Bundle ID**: `id.insyira.muslimapp` (harus sama persis dengan Bagian 5.1).
-4. Salin **iOS client ID** (bentuknya `xxxx.apps.googleusercontent.com`) dan
-   **iOS URL scheme** (kebalikannya, misalnya `com.googleusercontent.apps.xxxx`).
-5. Ganti dua nilai placeholder di `ios/Runner/Info.plist` (keduanya sudah ada
-   di dalam `<dict>`, tidak perlu menambah blok baru):
+- Project: **insyira-muslim-app** (`38106971142`) — project yang sama dengan
+  client Web yang dipakai backend. **Bukan** project `pa insyira`, itu milik
+  aplikasi lain.
+- Nama client: `Insyira iOS`, terikat ke bundle ID `id.insyira.muslimapp`.
+- Client ID: `38106971142-i46rhtuj58kerbv5c1gl9kcq5h7f5199.apps.googleusercontent.com`
+- URL scheme: `com.googleusercontent.apps.38106971142-i46rhtuj58kerbv5c1gl9kcq5h7f5199`
 
-```xml
-	<key>GIDClientID</key>
-	<string>ISI_IOS_CLIENT_ID_DI_SINI.apps.googleusercontent.com</string>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Editor</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>com.googleusercontent.apps.ISI_IOS_CLIENT_ID_DI_SINI</string>
-			</array>
-		</dict>
-	</array>
-```
+Dua nilai itu sudah terpasang di `ios/Runner/Info.plist` (`GIDClientID` dan
+`CFBundleURLSchemes`), jadi tidak ada langkah manual lagi.
 
-Ganti `ISI_IOS_CLIENT_ID_DI_SINI` dengan bagian depan client ID (tanpa
-`.apps.googleusercontent.com`). Selama masih placeholder, tombol login Google
-di iOS akan gagal — Android dan web tidak terpengaruh.
+Catatan kalau nanti perlu diubah:
 
-`serverClientId` untuk backend sudah diisi di `lib/config.dart`
-(client ID tipe Web), jadi tidak perlu diubah.
+1. Client iOS **terikat ke bundle ID**. Kalau bundle ID berubah, buat client
+   baru — client lama tidak bisa diarahkan ke bundle ID lain.
+2. `serverClientId` di `lib/config.dart` tetap memakai client tipe **Web**
+   (`38106971142-9r3vu...`). Di iOS, plugin `google_sign_in` mengirim
+   `serverClientID` itu, sehingga `aud` pada id_token tetap client Web — yang
+   sudah ada di `GOOGLE_ALLOWED_AUDIENCES` backend. Jadi **tidak perlu** ubah
+   environment server untuk iOS.
+3. `deploy/ios/build-ipa.sh` sengaja berhenti kalau placeholder masih ada,
+   supaya build tidak lolos dengan login Google yang rusak.
 
 ### 6.4 Notifikasi saat aplikasi sedang terbuka — ✅ sudah beres
 

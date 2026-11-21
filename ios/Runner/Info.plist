@@ -78,12 +78,13 @@
 	<false/>
 
 	<!--
-	  Login Google di iOS. Ganti dua nilai di bawah dengan milik OAuth client
-	  tipe iOS dari Google Cloud Console, lalu hapus komentar ini.
-	  Nilai masih placeholder selama belum diisi.
+	  Login Google di iOS — OAuth client tipe iOS "Insyira iOS" pada project
+	  Google Cloud "insyira-muslim-app". Client ini terikat ke bundle ID
+	  id.insyira.muslimapp; kalau bundle ID berubah, client-nya harus dibuat
+	  ulang. URL scheme di bawah adalah client ID yang dibalik.
 	-->
 	<key>GIDClientID</key>
-	<string>ISI_IOS_CLIENT_ID_DI_SINI.apps.googleusercontent.com</string>
+	<string>38106971142-i46rhtuj58kerbv5c1gl9kcq5h7f5199.apps.googleusercontent.com</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -91,7 +92,7 @@
 			<string>Editor</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>com.googleusercontent.apps.ISI_IOS_CLIENT_ID_DI_SINI</string>
+				<string>com.googleusercontent.apps.38106971142-i46rhtuj58kerbv5c1gl9kcq5h7f5199</string>
 			</array>
 		</dict>
 	</array>
