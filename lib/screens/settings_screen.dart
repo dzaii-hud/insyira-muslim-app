@@ -28,6 +28,9 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _isDarkMode = true;
   bool _enableAzan = true;
+
+  /// Apakah adzan dibunyikan. `false` = notifikasi + getar saja.
+  bool _suaraAdzan = true;
   bool _pengingatDzikir = true;
   bool _pengingatKajian = true;
   bool _pengingatRuntutan = true;
@@ -609,6 +612,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() {
       _isDarkMode = prefs.getBool('is_dark_mode') ?? true;
       _enableAzan = prefs.getBool('enable_azan') ?? true;
+      _suaraAdzan = NotificationService.pakaiSuaraAdzan(prefs);
       _pengingatDzikir = prefs.getBool('enable_dzikir_reminder') ?? true;
       _pengingatKajian = prefs.getBool('enable_kajian_reminder') ?? true;
       _pengingatRuntutan = prefs.getBool('enable_streak_reminder') ?? true;
@@ -751,6 +755,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: value
+              ? const Color(0xFF003527)
+              : const Color(0xFF904D00),
+          behavior: SnackBarBehavior.floating,
+          margin: EdgeInsets.only(
+            bottom: MediaQuery.of(context).size.height - 100,
+            left: 20,
+            right: 20,
+          ),
+          duration: const Duration(seconds: 2),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+      );
+    }
+  }
+
+  /// Menyalakan/mematikan BUNYI adzan saja.
+  ///
+  /// Berbeda dari [_toggleAzan]: pengingat sholatnya tetap berjalan, hanya
+  /// tanpa suara adzan (notifikasi + getar). Ini yang dipakai jamaah yang
+  /// ingin tetap diingatkan tanpa adzan berkumandang dari HP-nya.
+  Future<void> _toggleSuaraAdzan(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(NotificationService.kunciSuaraAdzan, value);
+
+    setState(() {
+      _suaraAdzan = value;
+    });
+
+    // Setelan suara melekat pada tiap notifikasi yang SUDAH terpasang, jadi
+    // seluruh jadwal adzan harus dipasang ulang — channel-nya ikut berganti
+    // (azan_channel_v2 <-> azan_silent_v1).
+    if (_enableAzan) {
+      await _notificationService.rescheduleFromSavedPrayerTimes();
+    }
+
+    await _loadStatusNotifikasi();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              Icon(
+                value ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  value
+                      ? 'Suara adzan diaktifkan'
+                      : 'Adzan tanpa suara — notifikasi tetap muncul',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -1384,9 +1452,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ],
                     ),
                     subtitle: Text(
-                      _enableAzan
+                      !_enableAzan
+                          ? 'Adzan otomatis nonaktif'
+                          : _suaraAdzan
                           ? 'Adzan diputar tepat saat masuk waktu sholat'
-                          : 'Adzan otomatis nonaktif',
+                          : 'Pengingat sholat aktif — tanpa bunyi adzan',
                       style: TextStyle(
                         color: AppColors.getOnSurfaceVariant(context),
                         fontSize: 12,
@@ -1398,6 +1468,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         : null,
                     activeThumbColor: AppColors.getGoldLeaf(context),
                   ),
+
+                  // --- Sub-sakelar bunyi adzan ---
+                  // Hanya muncul saat adzan otomatis menyala: kalau
+                  // pengingatnya mati, pilihan suara tidak ada artinya dan
+                  // hanya membingungkan.
+                  if (_enableAzan && NotificationService.isSupported)
+                    SwitchListTile(
+                      contentPadding: const EdgeInsets.only(
+                        left: 44,
+                        right: 16,
+                      ),
+                      title: Row(
+                        children: [
+                          Icon(
+                            _suaraAdzan
+                                ? Icons.volume_up_rounded
+                                : Icons.volume_off_rounded,
+                            size: 20,
+                            color: AppColors.getGoldLeaf(context),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            'Bunyi Adzan',
+                            style: TextStyle(
+                              color: AppColors.getTextPrimary(context),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                      subtitle: Text(
+                        _suaraAdzan
+                            ? 'Adzan dikumandangkan dari HP'
+                            : 'Notifikasi tetap muncul dan bergetar, '
+                                  'hanya tanpa suara adzan',
+                        style: TextStyle(
+                          color: AppColors.getOnSurfaceVariant(context),
+                          fontSize: 12,
+                        ),
+                      ),
+                      value: _suaraAdzan,
+                      onChanged: _toggleSuaraAdzan,
+                      activeThumbColor: AppColors.getGoldLeaf(context),
+                    ),
 
                   Divider(
                     height: 1,

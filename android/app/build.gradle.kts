@@ -6,8 +6,18 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
-    id("com.google.gms.google-services")
 }
+
+// ---------------------------------------------------------------------------
+// Google Services (Firebase) SENGAJA TIDAK DIPASANG.
+//
+// `google-services.json` hanya punya entri untuk `id.insyira.muslimapp`,
+// sedangkan build DEBUG memakai `id.insyira.muslimapp.dev` (lihat
+// `buildTypes.debug`) supaya aplikasi yang sudah terpasang dari Play Store
+// tidak tertimpa. Plugin google-services menolak package yang tidak ada di
+// JSON tersebut. Aplikasi ini juga tidak memakai Firebase sama sekali — tidak
+// ada dependensi `firebase_*` di pubspec.
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Kunci rilis untuk Google Play.
@@ -35,9 +45,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
-    }
 
     defaultConfig {
         // Nama paket permanen aplikasi. Google Play MENOLAK nama paket yang
@@ -50,6 +57,11 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // Nama yang tampil di bawah ikon. Build debug menimpanya jadi
+        // "Insyira Dev" (lihat buildTypes.debug) supaya tidak tertukar dengan
+        // aplikasi dari Play Store saat keduanya terpasang bersamaan.
+        manifestPlaceholders["appLabel"] = "Insyira MuslimApp"
     }
 
     signingConfigs {
@@ -88,6 +100,29 @@ android {
             // di build debug normal. Penjelasan lengkap ada di berkas itu.
             proguardFiles("proguard-rules.pro")
         }
+
+        debug {
+            // ⚠️ WAJIB: build debug SELALU memakai ID berbeda.
+            //
+            // Tanpa ini, `flutter run` memasang APK debug bertanda tangan kunci
+            // debug ke atas aplikasi yang sudah terpasang dari Play Store.
+            // Android menolak karena tanda tangannya beda, lalu Flutter
+            // MENGHAPUS versi Play Store itu lebih dulu — data pengguna ikut
+            // hilang, dan Play Store tidak bisa memperbaruinya lagi.
+            //
+            // Dengan sufiks ini, aplikasi uji terpasang sebagai aplikasi
+            // terpisah: "Insyira MuslimApp" dari Play Store tetap utuh.
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            manifestPlaceholders["appLabel"] = "Insyira Dev"
+        }
+    }
+}
+
+// AGP 9 menghapus `kotlinOptions`; penggantinya `compilerOptions`.
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 

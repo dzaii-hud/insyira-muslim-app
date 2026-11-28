@@ -35,6 +35,15 @@ class NotificationService {
 
   // ======================= KONFIGURASI CHANNEL =======================
   static const String azanChannelId = 'azan_channel_v2';
+
+  /// Channel adzan TANPA SUARA (notifikasi + getar saja).
+  ///
+  /// ⚠️ Harus channel TERPISAH, bukan sekadar `playSound: false` pada
+  /// [azanChannelId]. Android mengunci setelan suara sebuah channel saat
+  /// channel itu pertama kali dibuat, jadi HP yang sudah pernah menerima
+  /// adzan akan tetap berbunyi kalau channel yang sama dipakai ulang.
+  static const String azanSilentChannelId = 'azan_silent_v1';
+
   static const String dzikirChannelId = 'dzikir_channel_v1';
 
   /// Channel khusus PENGINGAT dzikir pagi & sore.
@@ -73,6 +82,9 @@ class NotificationService {
 
   static const String _azanChannelName = 'Suara Adzan';
   static const String _azanChannelDesc = 'Adzan saat masuk waktu sholat';
+  static const String _azanSilentChannelName = 'Adzan (Tanpa Suara)';
+  static const String _azanSilentChannelDesc =
+      'Notifikasi waktu sholat tanpa suara adzan';
   static const String _dzikirChannelName = 'Dzikir Harian';
   static const String _dzikirChannelDesc =
       'Notifikasi setelah kamu menyelesaikan dzikir';
@@ -194,6 +206,18 @@ class NotificationService {
 
   /// Toggle di halaman Pengaturan: pengingat jadwal kajian.
   static const String _pengingatKajianKey = 'enable_kajian_reminder';
+
+  /// Toggle di halaman Pengaturan: adzan dibunyikan atau tidak.
+  ///
+  /// `false` BUKAN berarti adzan dimatikan — pengingat sholatnya tetap
+  /// berjalan, hanya tanpa suara adzan (notifikasi + getar). Untuk mematikan
+  /// pengingatnya sama sekali, yang dipakai adalah `enable_azan`.
+  static const String kunciSuaraAdzan = 'enable_azan_suara';
+
+  /// Apakah adzan dibunyikan. Nilai bawaan `true` supaya pengguna lama tidak
+  /// merasakan perubahan apa pun.
+  static bool pakaiSuaraAdzan(SharedPreferences prefs) =>
+      prefs.getBool(kunciSuaraAdzan) ?? true;
 
   /// Prefs: daftar ID pengingat kajian yang sedang terpasang (JSON array).
   /// Dipakai untuk membatalkan HANYA yang pernah dipasang — jauh lebih hemat
@@ -380,6 +404,21 @@ class NotificationService {
         importance: Importance.max,
         playSound: true,
         sound: RawResourceAndroidNotificationSound(_azanRawSound),
+        enableVibration: true,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+      ),
+    );
+
+    // Channel adzan tanpa suara. Pentingnya tetap MAX supaya notifikasinya
+    // muncul sebagai banner dan tidak "diam-diam" masuk ke laci — yang
+    // dimatikan hanya bunyinya, bukan pengingatnya.
+    await android.createNotificationChannel(
+      const AndroidNotificationChannel(
+        azanSilentChannelId,
+        _azanSilentChannelName,
+        description: _azanSilentChannelDesc,
+        importance: Importance.max,
+        playSound: false,
         enableVibration: true,
         audioAttributesUsage: AudioAttributesUsage.alarm,
       ),
@@ -587,6 +626,7 @@ class NotificationService {
 
     final prefs = await SharedPreferences.getInstance();
     final enableAzan = prefs.getBool('enable_azan') ?? true;
+    final pakaiSuara = pakaiSuaraAdzan(prefs);
 
     if (!enableAzan) {
       await cancelAdzanNotifications();
@@ -638,7 +678,7 @@ class NotificationService {
         judul: 'Waktu Sholat ${jadwal.namaWaktu}',
         isi: 'Sudah masuk waktu sholat ${jadwal.namaWaktu}',
         target: tz.TZDateTime.from(jadwal.waktu, tz.local),
-        details: _azanDetails(jadwal.namaWaktu),
+        details: _azanDetails(jadwal.namaWaktu, pakaiSuara: pakaiSuara),
         payload: 'prayer:${jadwal.namaWaktu}',
         label: 'Adzan ${jadwal.namaWaktu}',
         berulang: false,
@@ -719,16 +759,27 @@ class NotificationService {
   /// "aplikasi sedang dibuka" ([showAdzanNow]) memakai tampilan & suara yang
   /// persis sama — kalau tidak, adzan bisa terdengar berbeda tergantung
   /// aplikasi sedang dibuka atau tidak.
-  NotificationDetails _azanDetails(String prayerName) {
+  ///
+  /// [pakaiSuara] `false` = notifikasi + getar saja (channel
+  /// [azanSilentChannelId]). Pengingat sholatnya tetap ada; yang hilang hanya
+  /// bunyi adzannya.
+  NotificationDetails _azanDetails(
+    String prayerName, {
+    required bool pakaiSuara,
+  }) {
     return NotificationDetails(
       android: AndroidNotificationDetails(
-        azanChannelId,
-        _azanChannelName,
-        channelDescription: _azanChannelDesc,
+        pakaiSuara ? azanChannelId : azanSilentChannelId,
+        pakaiSuara ? _azanChannelName : _azanSilentChannelName,
+        channelDescription: pakaiSuara
+            ? _azanChannelDesc
+            : _azanSilentChannelDesc,
         importance: Importance.max,
         priority: Priority.max,
-        sound: const RawResourceAndroidNotificationSound(_azanRawSound),
-        playSound: true,
+        sound: pakaiSuara
+            ? const RawResourceAndroidNotificationSound(_azanRawSound)
+            : null,
+        playSound: pakaiSuara,
         enableVibration: true,
         // Supaya sistem Android memperlakukan ini seperti ALARM,
         // sehingga suaranya tidak dipotong dan tetap keras.
@@ -742,11 +793,11 @@ class NotificationService {
         autoCancel: true,
         ongoing: false,
       ),
-      iOS: const DarwinNotificationDetails(
+      iOS: DarwinNotificationDetails(
         presentAlert: true,
         presentBanner: true,
-        presentSound: true,
-        sound: _azanIosSound,
+        presentSound: pakaiSuara,
+        sound: pakaiSuara ? _azanIosSound : null,
         interruptionLevel: InterruptionLevel.timeSensitive,
       ),
     );
@@ -831,30 +882,39 @@ class NotificationService {
       // channel gagal (mis. berkas suara bermasalah) exception-nya lolos
       // tanpa terekam.
       await init();
+      final prefs = await SharedPreferences.getInstance();
+      final pakaiSuara = pakaiSuaraAdzan(prefs);
+
       await _notifications.show(
         _testAzanNotificationId,
-        'Tes Suara Adzan',
-        'Kalau kamu mendengar suara adzan, berarti pengaturan adzan sudah benar.',
+        pakaiSuara ? 'Tes Suara Adzan' : 'Tes Notifikasi Adzan',
+        pakaiSuara
+            ? 'Kalau kamu mendengar suara adzan, berarti pengaturan adzan sudah benar.'
+            : 'Mode tanpa suara aktif: notifikasi dan getar saja, tanpa bunyi adzan.',
         NotificationDetails(
           android: AndroidNotificationDetails(
-            azanChannelId,
-            _azanChannelName,
-            channelDescription: _azanChannelDesc,
+            pakaiSuara ? azanChannelId : azanSilentChannelId,
+            pakaiSuara ? _azanChannelName : _azanSilentChannelName,
+            channelDescription: pakaiSuara
+                ? _azanChannelDesc
+                : _azanSilentChannelDesc,
             importance: Importance.max,
             priority: Priority.max,
-            sound: const RawResourceAndroidNotificationSound(_azanRawSound),
-            playSound: true,
+            sound: pakaiSuara
+                ? const RawResourceAndroidNotificationSound(_azanRawSound)
+                : null,
+            playSound: pakaiSuara,
             enableVibration: true,
             category: AndroidNotificationCategory.alarm,
             audioAttributesUsage: AudioAttributesUsage.alarm,
             visibility: NotificationVisibility.public,
-            ticker: 'Tes suara adzan',
+            ticker: pakaiSuara ? 'Tes suara adzan' : 'Tes notifikasi adzan',
           ),
-          iOS: const DarwinNotificationDetails(
+          iOS: DarwinNotificationDetails(
             presentAlert: true,
             presentBanner: true,
-            presentSound: true,
-            sound: _azanIosSound,
+            presentSound: pakaiSuara,
+            sound: pakaiSuara ? _azanIosSound : null,
           ),
         ),
         payload: 'adzan:test',
@@ -887,11 +947,12 @@ class NotificationService {
 
     try {
       await init();
+      final prefs = await SharedPreferences.getInstance();
       await _notifications.show(
         idAdzanLangsung(index),
         'Waktu Sholat $namaWaktu',
         'Sudah masuk waktu sholat $namaWaktu',
-        _azanDetails(namaWaktu),
+        _azanDetails(namaWaktu, pakaiSuara: pakaiSuaraAdzan(prefs)),
         payload: 'prayer:$namaWaktu',
       );
       debugPrint('[Adzan] $namaWaktu ditampilkan langsung (aplikasi dibuka)');

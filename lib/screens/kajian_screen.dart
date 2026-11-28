@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../config.dart';
+import '../services/jadwal_rutin_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/kajian_card_background.dart';
 import '../widgets/kajian_detail_sheet.dart';
@@ -26,6 +27,11 @@ class _KajianScreenState extends State<KajianScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
+  /// Jadwal rutin mingguan. Datanya sudah dimuat beranda; di sini dipakai
+  /// untuk menampilkan daftar lengkapnya (tombol "Lihat semua jadwal" pada
+  /// kartu beranda mengarah ke sini).
+  final JadwalRutinService _jadwalRutin = JadwalRutinService.instance;
+
   // Warna aksen teks di atas foto (selalu versi terang karena
   // background-nya gelap dari overlay foto)
   static const Color _accentOnPhoto = Color(0xFF8BD6B6); // hijau mint
@@ -35,6 +41,7 @@ class _KajianScreenState extends State<KajianScreen> {
   void initState() {
     super.initState();
     _fetchKajian();
+    _muatJadwalRutin();
     _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
     });
@@ -165,6 +172,141 @@ class _KajianScreenState extends State<KajianScreen> {
     );
   }
 
+  Future<void> _muatJadwalRutin() async {
+    // Kalau beranda sudah memuat lebih dulu, ini langsung memakai cache
+    // service (10 menit), jadi tidak menambah permintaan jaringan.
+    await _jadwalRutin.muat();
+    if (mounted) setState(() {});
+  }
+
+  /// Daftar lengkap kajian rutin mingguan.
+  ///
+  /// Jam untuk "ba'da Maghrib/Subuh" ditampilkan sebagai label, bukan jam
+  /// hasil hitung, karena layar ini tidak memegang koordinat musholla.
+  /// Hitungan jamnya tetap dipakai di kartu beranda & pengingat, yang memang
+  /// punya data jadwal sholat.
+  Widget _buildJadwalRutin(BuildContext context) {
+    final List<KajianRutinItem> daftar = _jadwalRutin.rutin;
+    if (daftar.isEmpty) return const SizedBox.shrink();
+
+    const List<String> namaHari = <String>[
+      'Ahad',
+      'Senin',
+      'Selasa',
+      'Rabu',
+      'Kamis',
+      'Jumat',
+      'Sabtu',
+    ];
+
+    final List<KajianRutinItem> urut = List<KajianRutinItem>.from(daftar)
+      ..sort((KajianRutinItem a, KajianRutinItem b) {
+        final int hari = a.hari.compareTo(b.hari);
+        if (hari != 0) return hari;
+        return a.waktuLabel.compareTo(b.waktuLabel);
+      });
+
+    final Color redup = AppColors.getOnSurfaceVariant(context);
+    final Color teks = AppColors.getTextPrimary(context);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 30),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          _buildSectionHeader(
+            context,
+            'Kajian Rutin Mingguan',
+            icon: Icons.event_repeat_rounded,
+            badge: '${urut.length}',
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppColors.getSurfaceContainerLow(context),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.getSurfaceVariant(context)),
+            ),
+            child: Column(
+              children: <Widget>[
+                for (int i = 0; i < urut.length; i++) ...<Widget>[
+                  if (i > 0)
+                    Divider(
+                      height: 1,
+                      color: AppColors.getSurfaceVariant(context),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        SizedBox(
+                          width: 52,
+                          child: Text(
+                            namaHari[urut[i].hari % 7],
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: teks,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 86,
+                          child: Text(
+                            urut[i].waktuLabel,
+                            style: TextStyle(fontSize: 11.5, color: redup),
+                          ),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                urut[i].ustadz,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: teks,
+                                  height: 1.35,
+                                ),
+                              ),
+                              if (urut[i].tema != null)
+                                Text(
+                                  urut[i].tema!,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: redup,
+                                    height: 1.35,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: <Widget>[
+              Icon(Icons.location_on_outlined, size: 13, color: redup),
+              const SizedBox(width: 4),
+              Text(
+                _jadwalRutin.namaLokasi,
+                style: TextStyle(fontSize: 11, color: redup),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildBody(BuildContext context) {
     if (_isLoading) return _buildLoading(context);
     if (_errorMessage.isNotEmpty) return _buildError(context);
@@ -196,6 +338,8 @@ class _KajianScreenState extends State<KajianScreen> {
           else
             ...searchResults.map((k) => _buildRegularCard(context, k)),
         ] else ...[
+          _buildJadwalRutin(context),
+
           _buildSectionHeader(
             context,
             isLive ? 'Sedang Live' : 'Kajian Berikutnya',
@@ -690,19 +834,22 @@ class _KajianScreenState extends State<KajianScreen> {
     final metaColor = hasPhoto ? _softWhite : subTextColor;
     final cardRadius = BorderRadius.circular(18);
 
+    // Susunan TIDAK diubah: kotak tanggal di kiri, judul & keterangan di
+    // kanan. Yang diperbesar hanya ukurannya — kartu ini adalah pintu masuk
+    // ke halaman rincian, dan versi sebelumnya terasa kecil saat ditekan.
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
+      margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: AppColors.getSurfaceContainerLow(context),
         borderRadius: cardRadius,
         border: Border.all(
-          color: highlight ? goldColor.withOpacity(0.55) : borderColor,
+          color: highlight ? goldColor.withValues(alpha: 0.55) : borderColor,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(shadowOpacity),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: shadowOpacity),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
@@ -718,12 +865,12 @@ class _KajianScreenState extends State<KajianScreen> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(18),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   _buildDateBadge(context, kajian, hasPhoto: hasPhoto),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 16),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -737,14 +884,14 @@ class _KajianScreenState extends State<KajianScreen> {
                                 kajian.judul,
                                 style: TextStyle(
                                   color: titleColor,
-                                  fontSize: 15,
+                                  fontSize: 17,
                                   fontWeight: FontWeight.bold,
-                                  height: 1.25,
+                                  height: 1.3,
                                   shadows: hasPhoto
                                       ? const [
                                           Shadow(
                                             color: Colors.black54,
-                                            blurRadius: 3,
+                                            blurRadius: 4,
                                             offset: Offset(0, 1),
                                           ),
                                         ]
@@ -765,27 +912,27 @@ class _KajianScreenState extends State<KajianScreen> {
                             ],
                           ],
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 8),
                         Row(
                           children: [
                             CircleAvatar(
-                              radius: 10,
+                              radius: 12,
                               backgroundColor: hasPhoto
-                                  ? Colors.black.withOpacity(0.45)
-                                  : goldColor.withOpacity(0.18),
+                                  ? Colors.black.withValues(alpha: 0.45)
+                                  : goldColor.withValues(alpha: 0.18),
                               child: Icon(
                                 Icons.person_outline,
-                                size: 12,
+                                size: 14,
                                 color: ustadzColor,
                               ),
                             ),
-                            const SizedBox(width: 7),
+                            const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 kajian.ustadz,
                                 style: TextStyle(
                                   color: ustadzColor,
-                                  fontSize: 12,
+                                  fontSize: 13.5,
                                   fontWeight: FontWeight.w600,
                                 ),
                                 maxLines: 1,
@@ -794,14 +941,14 @@ class _KajianScreenState extends State<KajianScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 10),
                         _buildMetaRow(
                           context,
                           hasPhoto: hasPhoto,
                           metaColor: metaColor,
                           goldColor: goldColor,
                           kajian: kajian,
-                          compact: true,
+                          compact: false,
                         ),
                       ],
                     ),
@@ -824,17 +971,17 @@ class _KajianScreenState extends State<KajianScreen> {
     final textColor = AppColors.getTextPrimary(context);
 
     return Container(
-      width: 58,
-      height: 58,
+      width: 68,
+      height: 68,
       decoration: BoxDecoration(
         color: hasPhoto
-            ? Colors.black.withOpacity(0.5)
-            : goldColor.withOpacity(0.12),
-        borderRadius: BorderRadius.circular(14),
+            ? Colors.black.withValues(alpha: 0.5)
+            : goldColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: hasPhoto
-              ? Colors.white.withOpacity(0.25)
-              : goldColor.withOpacity(0.35),
+              ? Colors.white.withValues(alpha: 0.25)
+              : goldColor.withValues(alpha: 0.35),
         ),
       ),
       child: Column(
@@ -845,17 +992,18 @@ class _KajianScreenState extends State<KajianScreen> {
                 ? kajian.tanggal.substring(8, 10)
                 : '--',
             style: TextStyle(
-              fontSize: 19,
+              fontSize: 23,
               fontWeight: FontWeight.bold,
+              height: 1.1,
               color: hasPhoto ? Colors.white : textColor,
             ),
           ),
           Text(
             _getMonthShort(kajian.tanggal),
             style: TextStyle(
-              fontSize: 9.5,
+              fontSize: 10.5,
               fontWeight: FontWeight.bold,
-              letterSpacing: 0.5,
+              letterSpacing: 0.6,
               color: goldColor,
             ),
           ),

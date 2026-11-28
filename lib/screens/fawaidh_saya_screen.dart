@@ -8,7 +8,9 @@ import '../config.dart';
 import '../router/app_router.dart';
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/teks_html.dart';
 import '../widgets/responsive_content.dart';
+import '../widgets/teks_markdown.dart';
 
 /// Halaman khusus akun yang **terdaftar sebagai ustadz**: mengisi dan
 /// mengelola fawaidh miliknya sendiri.
@@ -281,7 +283,16 @@ class _FawaidhSayaScreenState extends State<FawaidhSayaScreen> {
 
   Widget _buildKartu(Map<String, dynamic> tulisan) {
     final String status = (tulisan['status'] ?? '').toString();
-    final String isi = (tulisan['isi'] ?? '').toString();
+    final String format = (tulisan['format'] ?? 'teks').toString();
+
+    // Ringkasan harus bebas tag — kalau tidak, daftar tulisan menampilkan
+    // "<p>…</p>" mentah untuk tulisan yang dibuat lewat web.
+    final String isiMentah = (tulisan['isi'] ?? '').toString();
+    final String isi = switch (format) {
+      'html' => TeksHtml.kePolos(isiMentah),
+      'markdown' => MarkdownRingkas.kePolos(isiMentah),
+      _ => isiMentah,
+    };
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
@@ -416,9 +427,15 @@ class _FormFawaidh extends StatefulWidget {
 class _FormFawaidhState extends State<_FormFawaidh> {
   late final TextEditingController _judul;
   late final TextEditingController _isi;
+  late final TextEditingController _pustaka;
 
   bool _menyimpan = false;
   String _galat = '';
+
+  /// Tulisan ini dibuat lewat editor web (HTML). Menyuntingnya di aplikasi
+  /// hanya memuat teksnya saja, jadi formatnya diturunkan ke teks biasa —
+  /// lebih jujur daripada menampilkan tag `<p>` di kotak isian.
+  bool get _dariWeb => (widget.tulisan?['format'] ?? 'teks') == 'html';
 
   @override
   void initState() {
@@ -426,15 +443,27 @@ class _FormFawaidhState extends State<_FormFawaidh> {
     _judul = TextEditingController(
       text: (widget.tulisan?['judul'] ?? '').toString(),
     );
-    _isi = TextEditingController(
-      text: (widget.tulisan?['isi'] ?? '').toString(),
+    _isi = TextEditingController(text: _isiUntukDisunting());
+    _pustaka = TextEditingController(
+      text: (widget.tulisan?['daftar_pustaka'] ?? '').toString(),
     );
+  }
+
+  String _isiUntukDisunting() {
+    final String mentah = (widget.tulisan?['isi'] ?? '').toString();
+
+    return switch ((widget.tulisan?['format'] ?? 'teks').toString()) {
+      'html' => TeksHtml.kePolos(mentah),
+      'markdown' => MarkdownRingkas.kePolos(mentah),
+      _ => mentah,
+    };
   }
 
   @override
   void dispose() {
     _judul.dispose();
     _isi.dispose();
+    _pustaka.dispose();
     super.dispose();
   }
 
@@ -474,6 +503,12 @@ class _FormFawaidhState extends State<_FormFawaidh> {
       final Map<String, String> isian = <String, String>{
         'judul': judul,
         'isi': isi,
+        // Satu referensi per baris; aplikasi & web menampilkannya sebagai
+        // daftar bernomor di kaki tulisan.
+        'daftar_pustaka': _pustaka.text.trim(),
+        // Tulisan dari editor web diturunkan ke teks biasa saat disunting di
+        // sini, supaya server tidak menyimpan teks polos yang dilabeli HTML.
+        if (_dariWeb) 'format': 'teks',
       };
 
       final http.Response jawaban = mengubah
@@ -537,6 +572,26 @@ class _FormFawaidhState extends State<_FormFawaidh> {
                 fontSize: 12.5,
               ),
             ),
+            if (_dariWeb) ...<Widget>[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.getGoldLeaf(context).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  'Tulisan ini dibuat di web. Menyunting di aplikasi hanya '
+                  'memuat teksnya — tebal dan poinnya hilang. Untuk menjaga '
+                  'format, sunting lewat web.',
+                  style: TextStyle(
+                    color: AppColors.getOnSurfaceVariant(context),
+                    fontSize: 11.5,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 18),
             TextField(
               controller: _judul,
@@ -554,6 +609,19 @@ class _FormFawaidhState extends State<_FormFawaidh> {
               keyboardType: TextInputType.multiline,
               decoration: const InputDecoration(
                 labelText: 'Isi fawaidh',
+                alignLabelWithHint: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _pustaka,
+              minLines: 2,
+              maxLines: 5,
+              keyboardType: TextInputType.multiline,
+              decoration: const InputDecoration(
+                labelText: 'Daftar pustaka (opsional)',
+                helperText: 'Satu referensi per baris. Nomornya otomatis.',
                 alignLabelWithHint: true,
                 border: OutlineInputBorder(),
               ),

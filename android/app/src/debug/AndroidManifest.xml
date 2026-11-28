@@ -4,4 +4,9 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!-- Hanya untuk build DEBUG: izinkan HTTP biasa ke backend lokal
+         (mis. http://127.0.0.1:8000 lewat `adb reverse`). Build rilis tidak
+         terpengaruh karena berkas ini hanya digabung ke varian debug. -->
+    <application android:usesCleartextTraffic="true" />
 </manifest>

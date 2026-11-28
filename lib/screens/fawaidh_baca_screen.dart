@@ -2,12 +2,16 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart'
+    as fwfh;
 import 'package:http/http.dart' as http;
 
 import '../config.dart';
 import '../router/app_router.dart';
 import '../theme/app_theme.dart';
+import '../utils/teks_html.dart';
 import '../widgets/responsive_content.dart';
+import '../widgets/teks_markdown.dart';
 
 /// Halaman membaca satu fawaidh.
 ///
@@ -154,9 +158,32 @@ class _FawaidhBacaScreenState extends State<FawaidhBacaScreen> {
     final Map<String, dynamic>? data = _data;
     if (data == null) return;
 
+    final String format = (data['format'] ?? 'teks').toString();
+    final String isi = (data['isi'] ?? '').toString();
+
+    // Yang disalin harus teks bersih, bukan `**bintang**` atau `<p>` — hasil
+    // salinannya biasa ditempel ke WhatsApp, dan penanda di sana hanya
+    // mengganggu.
+    final String isiBersih = switch (format) {
+      'html' => TeksHtml.kePolos(isi),
+      'markdown' => MarkdownRingkas.kePolos(isi),
+      _ => isi,
+    };
+
+    final String pustaka = ((data['daftar_pustaka'] ?? '').toString())
+        .split(RegExp(r'\r?\n'))
+        .map((String e) => e.trim())
+        .where((String e) => e.isNotEmpty)
+        .toList()
+        .asMap()
+        .entries
+        .map((e) => '${e.key + 1}. ${MarkdownRingkas.kePolos(e.value)}')
+        .join('\n');
+
     final String teks =
         '${data['judul'] ?? ''}\n\n'
-        '${data['isi'] ?? ''}\n\n'
+        '$isiBersih\n\n'
+        '${pustaka.isEmpty ? '' : 'Daftar Pustaka:\n$pustaka\n\n'}'
         '— ${data['penulis'] ?? 'Anonim'}';
 
     Clipboard.setData(ClipboardData(text: teks));
@@ -301,6 +328,15 @@ class _FawaidhBacaScreenState extends State<FawaidhBacaScreen> {
     final String status = (data['status'] ?? '').toString();
     final String tanggal = _tanggal(data['created_at']);
 
+    // Tulisan lama tidak punya penanda format (atau bernilai `teks`) dan
+    // harus tetap tampil apa adanya seperti dulu.
+    final String format = (data['format'] ?? 'teks').toString();
+    final List<String> pustaka = ((data['daftar_pustaka'] ?? '').toString())
+        .split(RegExp(r'\r?\n'))
+        .map((String e) => e.trim())
+        .where((String e) => e.isNotEmpty)
+        .toList();
+
     return SingleChildScrollView(
       controller: _gulir,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 40),
@@ -310,6 +346,8 @@ class _FawaidhBacaScreenState extends State<FawaidhBacaScreen> {
         isi: isi,
         status: status,
         tanggal: tanggal,
+        format: format,
+        pustaka: pustaka,
       ),
     );
   }
@@ -326,6 +364,8 @@ class _FawaidhBacaScreenState extends State<FawaidhBacaScreen> {
     required String isi,
     required String status,
     required String tanggal,
+    required String format,
+    required List<String> pustaka,
   }) {
     final Color emas = AppColors.getGoldLeaf(context);
     final Color teks = AppColors.getTextPrimary(context);
@@ -404,16 +444,73 @@ class _FawaidhBacaScreenState extends State<FawaidhBacaScreen> {
 
                       // `SelectableText` dipakai supaya pembaca bisa memblok
                       // satu kalimat saja untuk dikutip, tanpa harus menyalin
-                      // seluruh tulisan.
-                      SelectableText(
-                        isi.isEmpty ? 'Tidak ada isi.' : isi,
-                        style: TextStyle(
-                          color: teks,
-                          fontSize: 16.5 * _skala,
-                          height: 1.9,
-                          letterSpacing: 0.1,
+                      // seluruh tulisan. Untuk tulisan berformat, seluruh blok
+                      // dibungkus `SelectionArea` supaya tetap bisa diblok.
+                      if (format == 'html')
+                        SelectionArea(
+                          child: fwfh.HtmlWidget(
+                            isi.isEmpty ? '<p>Tidak ada isi.</p>' : isi,
+                            textStyle: TextStyle(
+                              color: teks,
+                              fontSize: 16.5 * _skala,
+                              height: 1.9,
+                              letterSpacing: 0.1,
+                            ),
+                            customStylesBuilder: (element) {
+                              switch (element.localName) {
+                                case 'h2':
+                                  return <String, String>{
+                                    'font-size': '1.2em',
+                                    'font-weight': '700',
+                                    'margin': '0 0 .5em',
+                                  };
+                                case 'h3':
+                                  return <String, String>{
+                                    'font-size': '1.05em',
+                                    'font-weight': '700',
+                                    'margin': '0 0 .4em',
+                                  };
+                                case 'blockquote':
+                                  return <String, String>{
+                                    'margin': '0 0 1em',
+                                    'padding-left': '.8em',
+                                    'border-left': '3px solid #B08D3F',
+                                    'font-style': 'italic',
+                                  };
+                                default:
+                                  return null;
+                              }
+                            },
+                          ),
+                        )
+                      else if (format == 'markdown')
+                        SelectionArea(
+                          child: TeksMarkdown(
+                            teks: isi.isEmpty ? 'Tidak ada isi.' : isi,
+                            gayaDasar: TextStyle(
+                              color: teks,
+                              fontSize: 16.5 * _skala,
+                              height: 1.9,
+                              letterSpacing: 0.1,
+                            ),
+                            warnaButir: emas,
+                          ),
+                        )
+                      else
+                        SelectableText(
+                          isi.isEmpty ? 'Tidak ada isi.' : isi,
+                          style: TextStyle(
+                            color: teks,
+                            fontSize: 16.5 * _skala,
+                            height: 1.9,
+                            letterSpacing: 0.1,
+                          ),
                         ),
-                      ),
+
+                      if (pustaka.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 26),
+                        _buildDaftarPustaka(pustaka, emas, teks, redup),
+                      ],
 
                       const SizedBox(height: 26),
                       _buildAksi(emas),
@@ -527,6 +624,75 @@ class _FawaidhBacaScreenState extends State<FawaidhBacaScreen> {
         ),
         Expanded(child: Container(height: 1, color: garis)),
       ],
+    );
+  }
+
+  /// Blok "Daftar Pustaka" di kaki tulisan.
+  ///
+  /// Sengaja dipisah dari isi: pembaca langsung tahu mana argumen penulis dan
+  /// mana rujukannya. Nomornya dibuat di sini, jadi penulis tidak perlu
+  /// mengetik angka sendiri.
+  Widget _buildDaftarPustaka(
+    List<String> pustaka,
+    Color emas,
+    Color teks,
+    Color redup,
+  ) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      decoration: BoxDecoration(
+        color: emas.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: emas.withValues(alpha: 0.22)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.library_books_outlined, size: 15, color: emas),
+              const SizedBox(width: 6),
+              Text(
+                'DAFTAR PUSTAKA',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.7,
+                  color: emas,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (int i = 0; i < pustaka.length; i++)
+            Padding(
+              padding: EdgeInsets.only(bottom: i == pustaka.length - 1 ? 0 : 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  SizedBox(
+                    width: 22,
+                    child: Text(
+                      '${i + 1}.',
+                      style: TextStyle(fontSize: 12.5 * _skala, color: redup),
+                    ),
+                  ),
+                  Expanded(
+                    child: SelectableText(
+                      MarkdownRingkas.kePolos(pustaka[i]),
+                      style: TextStyle(
+                        fontSize: 12.5 * _skala,
+                        height: 1.6,
+                        color: redup,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 

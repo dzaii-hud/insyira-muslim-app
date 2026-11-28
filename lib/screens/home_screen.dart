@@ -22,11 +22,13 @@ import '../services/widget_service.dart';
 import '../services/notification_service.dart';
 import '../services/sira_pendamping.dart';
 import '../services/streak_service.dart';
+import '../services/jadwal_rutin_service.dart';
 import '../services/youtube_service.dart';
 import '../widgets/kajian_card_background.dart';
 import '../widgets/kajian_detail_sheet.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/jadwal_sholat_row.dart';
+import '../widgets/kartu_jadwal_beranda.dart';
 import '../widgets/notification_center.dart';
 import '../widgets/responsive_content.dart';
 import '../widgets/streak_card.dart';
@@ -77,6 +79,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late int _selectedIndex;
 
   final NotificationService _notificationService = NotificationService();
+
+  /// Jadwal kajian rutin mingguan (Musholla Insyira).
+  ///
+  /// Disimpan di service supaya kartu beranda dan penjadwalan pengingat
+  /// memakai data yang sama — kalau masing-masing mengambil sendiri, bisa
+  /// terjadi kartu sudah menampilkan jadwal baru sementara pengingatnya masih
+  /// memakai jadwal lama.
+  final JadwalRutinService _jadwalRutin = JadwalRutinService.instance;
 
   // --- VARIABEL DATA ASLI (JADWAL SHOLAT & GPS) ---
   String _locationName = "Mencari lokasi...";
@@ -150,6 +160,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   // ===== KAJIAN WIDGET DI HOME =====
   List<Kajian> _homeKajianList = [];
+
+  /// Kajian bertanggal dalam bentuk ringkas, dipakai penjadwalan pengingat.
+  /// Disimpan terpisah supaya pengingat bisa dipasang ulang tanpa memanggil API.
+  List<KajianRingkas> _kajianRingkas = const <KajianRingkas>[];
+
   bool _isLoadingKajianHome = true;
 
   // ===== RUNTUTAN HARIAN =====
@@ -190,6 +205,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _loadLastRead();
     _loadYouTubeData();
     _loadKajianHome();
+    _loadJadwalRutin();
     _loadFawaidhHome();
     _loadRingkasanStreak();
 
@@ -232,6 +248,109 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() => _ringkasanStreak = ringkasan);
   }
 
+  /// Memuat pola kajian rutin mingguan + kajian spesial untuk kartu beranda.
+  ///
+  /// Tidak menampilkan pesan error saat gagal: kartu tetap menampilkan jadwal
+  /// sholat, dan slide kajian akan tampil kosong. Mengganggu layar utama
+  /// dengan peringatan jaringan untuk bagian yang sifatnya pelengkap bukan
+  /// pilihan yang baik.
+  Future<void> _loadJadwalRutin() async {
+    await _jadwalRutin.muat();
+    if (mounted) setState(() {});
+    unawaited(_jadwalkanPengingatKajian());
+  }
+
+  /// Memasang pengingat untuk kajian BERTANGGAL **dan** kajian RUTIN.
+  ///
+  /// Sebelumnya hanya kajian bertanggal yang dipasangi pengingat, sehingga
+  /// kajian mingguan di musholla — yang justru paling sering — tidak pernah
+  /// diingatkan. Sekarang keduanya digabung di sini.
+  ///
+  /// Aman dipanggil berkali-kali: [NotificationService.scheduleKajianReminders]
+  /// membatalkan jadwal lama lebih dulu.
+  Future<void> _jadwalkanPengingatKajian() async {
+    final koordinat = _koordinatSholat;
+    final parameter = _parameterSholat;
+    if (koordinat == null || parameter == null) return;
+
+    // Kajian spesial sudah ada di [_kajianRingkas] (dari `/api/kajian`), jadi
+    // yang diambil dari jadwal rutin hanya pertemuan rutinnya saja.
+    final gabungan = List<KajianRingkas>.from(_kajianRingkas);
+
+    for (final p in _jadwalRutin.pertemuanKeDepan(
+      hari: NotificationService.hariKajianKeDepan,
+      jadwalSholat: (DateTime tanggal) => _jadwalRutin.jadwalSholat(
+        tanggal,
+        koordinatPengguna: koordinat,
+        parameter: parameter,
+      ),
+    )) {
+      if (p.spesial) continue;
+
+      gabungan.add(
+        KajianRingkas(
+          mulai: p.waktu!,
+          judul: p.tema ?? 'Kajian Rutin di ${_jadwalRutin.namaLokasi}',
+          ustadz: p.ustadzLengkap ?? p.ustadz,
+          lokasi: _jadwalRutin.namaLokasi,
+        ),
+      );
+    }
+
+    await _notificationService.scheduleKajianReminders(gabungan);
+  }
+
+  /// Menyusun tujuh hari (Ahad–Sabtu) beserta pertemuan kajiannya.
+  ///
+  /// Jam "ba'da Maghrib/Subuh" dihitung per tanggal memakai parameter hisab
+  /// yang sama dengan adzan, dan koordinat musholla kalau admin mengisinya.
+  List<KajianHari> _susunHariKajian() {
+    const List<String> label = <String>[
+      'Ahd',
+      'Sen',
+      'Sel',
+      'Rab',
+      'Kam',
+      'Jum',
+      'Sab',
+    ];
+    const List<String> labelPanjang = <String>[
+      'Ahad',
+      'Senin',
+      'Selasa',
+      'Rabu',
+      'Kamis',
+      'Jumat',
+      'Sabtu',
+    ];
+
+    final DateTime awal = JadwalRutinService.awalMinggu(DateTime.now());
+    final Coordinates? koordinat = _koordinatSholat;
+    final CalculationParameters? parameter = _parameterSholat;
+
+    return List<KajianHari>.generate(7, (int i) {
+      final DateTime tanggal = awal.add(Duration(days: i));
+
+      final PrayerTimes? jadwal = (koordinat != null && parameter != null)
+          ? _jadwalRutin.jadwalSholat(
+              tanggal,
+              koordinatPengguna: koordinat,
+              parameter: parameter,
+            )
+          : null;
+
+      return KajianHari(
+        tanggal: tanggal,
+        label: label[i],
+        labelPanjang: labelPanjang[i],
+        pertemuan: _jadwalRutin.pertemuanPada(
+          tanggal,
+          jadwalSholatTanggal: jadwal,
+        ),
+      );
+    });
+  }
+
   Future<void> _loadKajianHome() async {
     try {
       final response = await http
@@ -245,15 +364,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         // saja, dan penjadwalan ini yang membuat pengingat lama tidak
         // tertinggal. Diletakkan di luar pemeriksaan `mounted` karena
         // jadwalnya tidak berhubungan dengan tampilan.
-        unawaited(
-          _notificationService.scheduleKajianReminders(
-            data
-                .whereType<Map<String, dynamic>>()
-                .map(KajianRingkas.dariMap)
-                .whereType<KajianRingkas>()
-                .toList(),
-          ),
-        );
+        _kajianRingkas = data
+            .whereType<Map<String, dynamic>>()
+            .map(KajianRingkas.dariMap)
+            .whereType<KajianRingkas>()
+            .toList();
+        unawaited(_jadwalkanPengingatKajian());
 
         if (mounted) {
           setState(() {
@@ -630,6 +746,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     if (_prayerTimes != null) {
       await _notificationService.schedulePrayerNotifications(_prayerTimes!);
+
+      // Pengingat kajian butuh parameter hisab (untuk jam "ba'da Maghrib"),
+      // jadi dipasang ulang begitu jadwal sholat tersedia.
+      unawaited(_jadwalkanPengingatKajian());
 
       // Jadwal untuk widget layar utama. Disimpan 7 hari sekaligus supaya
       // widget tetap benar walau aplikasi tidak dibuka setiap hari.
@@ -2179,138 +2299,126 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       nextPrayerNameString = "Jadwal tidak tersedia";
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.getSurfaceContainerLow(context),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.getSurfaceVariant(context)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.2),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
+    return KartuJadwalBeranda(
+      onLihatSemua: () => _onItemTapped(3),
+      namaLokasi: _jadwalRutin.namaLokasi,
+      teaser: _jadwalRutin.spesialTerdekatDiLuar(
+        JadwalRutinService.awalMinggu(DateTime.now()),
       ),
-      child: Column(
-        children: [
-          Container(
-            height: 160,
-            decoration: BoxDecoration(
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(20),
-                topRight: Radius.circular(20),
+      hari: _susunHariKajian(),
+      slideSholat: SingleChildScrollView(
+        // Sama seperti slide kajian: kalau isinya sedikit lebih tinggi dari
+        // jatah (huruf sistem besar, baris waktu sholat yang tinggi), isinya
+        // bisa digulir — bukan terpotong.
+        physics: const ClampingScrollPhysics(),
+        child: Column(
+          children: [
+            Container(
+              // `minHeight`, bukan `height` tetap: saat GPS belum aktif,
+              // keterangan "Jadwal tidak tersedia" + nama lokasi lebih panjang
+              // sehingga isi melebihi 160 dan memunculkan garis overflow.
+              constraints: const BoxConstraints(minHeight: 160),
+              decoration: BoxDecoration(
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(20),
+                  topRight: Radius.circular(20),
+                ),
+                image: DecorationImage(
+                  image: AssetImage(_getBackgroundMap()),
+                  fit: BoxFit.cover,
+                ),
               ),
-              image: DecorationImage(
-                image: AssetImage(_getBackgroundMap()),
-                fit: BoxFit.cover,
-              ),
-            ),
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.5),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text(
-                            'SHALAT SELANJUTNYA',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 1.2,
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withOpacity(0.5),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'SHALAT SELANJUTNYA',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 1.2,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          nextPrayerNameString,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 28,
-                            fontWeight: FontWeight.bold,
-                            shadows: [
-                              Shadow(
-                                color: Colors.black,
-                                blurRadius: 4,
-                                offset: Offset(0, 2),
-                              ),
-                            ],
+                          const SizedBox(height: 8),
+                          Text(
+                            nextPrayerNameString,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 28,
+                              fontWeight: FontWeight.bold,
+                              shadows: [
+                                Shadow(
+                                  color: Colors.black,
+                                  blurRadius: 4,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          nextPrayerTimeString,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 28,
-                            fontWeight: FontWeight.bold,
-                            shadows: [
-                              Shadow(
-                                color: Colors.black,
-                                blurRadius: 4,
-                                offset: Offset(0, 2),
-                              ),
-                            ],
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            nextPrayerTimeString,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 28,
+                              fontWeight: FontWeight.bold,
+                              shadows: [
+                                Shadow(
+                                  color: Colors.black,
+                                  blurRadius: 4,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        Text(
-                          _countdownText,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            shadows: [
-                              Shadow(
-                                color: Colors.black,
-                                blurRadius: 4,
-                                offset: Offset(0, 2),
-                              ),
-                            ],
+                          Text(
+                            _countdownText,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              shadows: [
+                                Shadow(
+                                  color: Colors.black,
+                                  blurRadius: 4,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.location_on,
-                      color: Colors.white,
-                      size: 16,
-                      shadows: [
-                        Shadow(
-                          color: Colors.black,
-                          blurRadius: 4,
-                          offset: Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _locationName,
-                      style: const TextStyle(
+                        ],
+                      ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.location_on,
                         color: Colors.white,
-                        fontSize: 12,
+                        size: 16,
                         shadows: [
                           Shadow(
                             color: Colors.black,
@@ -2319,14 +2427,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                      const SizedBox(width: 4),
+                      Text(
+                        _locationName,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          shadows: [
+                            Shadow(
+                              color: Colors.black,
+                              blurRadius: 4,
+                              offset: Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          JadwalSholatRow(waktu: _prayerTimes, aktif: _activePrayer),
-        ],
+            JadwalSholatRow(waktu: _prayerTimes, aktif: _activePrayer),
+          ],
+        ),
       ),
     );
   }
