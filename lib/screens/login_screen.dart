@@ -119,6 +119,11 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
     try {
       final GoogleSignIn googleSignIn = GoogleSignIn(
+        // Di iOS `clientId` wajib diisi (sama dengan GIDClientID di Info.plist)
+        // supaya plugin bisa membentuk GIDConfiguration dan memakai
+        // `serverClientId`. Tanpa ini audience id_token jatuh ke client iOS
+        // dan backend menolaknya. Di Android nilai ini diabaikan.
+        clientId: AppConfig.googleIosClientId,
         serverClientId: AppConfig.googleServerClientId,
         scopes: ['email', 'profile'],
       );

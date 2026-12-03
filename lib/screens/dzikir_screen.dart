@@ -25,6 +25,11 @@ class _DzikirScreenState extends State<DzikirScreen> {
 
   Map<String, dynamic>? _activeAudio;
 
+  // ===== AUDIO & GULIR =====
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _scrollKey = GlobalKey();
+  final Map<int, GlobalKey> _cardKeys = {};
+
   // ===== STATUS PENYELESAIAN DZIKIR =====
   final NotificationService _notificationService = NotificationService();
   final StreakService _streakService = StreakService();
@@ -43,8 +48,15 @@ class _DzikirScreenState extends State<DzikirScreen> {
     _isPagi = DzikirWaktu.masihDalamWaktu(isPagi: true);
 
     _notificationService.init();
+    _scrollController.addListener(_hentikanAudioJikaTerlewati);
     _loadDzikirData();
     _muatRingkasan();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   /// Apakah sesi yang sedang dibuka sudah lewat batas waktunya.
@@ -373,11 +385,41 @@ class _DzikirScreenState extends State<DzikirScreen> {
     });
   }
 
+  /// Hentikan audio dzikir yang kartunya sudah ter-scroll melewati layar.
+  ///
+  /// Saat user menggulir ke dzikir berikutnya, kartu yang sedang diputar naik
+  /// ke atas. Begitu seluruh kartunya lewat dari batas atas area gulir, audio
+  /// lama otomatis berhenti.
+  void _hentikanAudioJikaTerlewati() {
+    final Map<String, dynamic>? aktif = _activeAudio;
+    if (aktif == null) return;
+
+    final int index = _dzikirList.indexOf(aktif);
+    if (index < 0) return;
+
+    final GlobalKey? key = _cardKeys[index];
+    final BuildContext? cardContext = key?.currentContext;
+    if (cardContext == null) return;
+
+    final RenderObject? kartu = cardContext.findRenderObject();
+    final RenderObject? gulir = _scrollKey.currentContext?.findRenderObject();
+    if (kartu is! RenderBox || gulir is! RenderBox) return;
+
+    final double bawahKartu =
+        kartu.localToGlobal(Offset.zero, ancestor: gulir).dy +
+        kartu.size.height;
+    if (bawahKartu < 0) {
+      setState(() => _activeAudio = null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Stack(
       children: [
         SingleChildScrollView(
+          key: _scrollKey,
+          controller: _scrollController,
           padding: EdgeInsets.fromLTRB(
             20,
             10,
@@ -440,7 +482,18 @@ class _DzikirScreenState extends State<DzikirScreen> {
                   separatorBuilder: (context, index) =>
                       const SizedBox(height: 20),
                   itemBuilder: (context, index) {
-                    return _buildDzikirCard(context, _dzikirList[index], index);
+                    final GlobalKey key = _cardKeys.putIfAbsent(
+                      index,
+                      GlobalKey.new,
+                    );
+                    return KeyedSubtree(
+                      key: key,
+                      child: _buildDzikirCard(
+                        context,
+                        _dzikirList[index],
+                        index,
+                      ),
+                    );
                   },
                 ),
             ],
@@ -495,6 +548,7 @@ class _DzikirScreenState extends State<DzikirScreen> {
                   key: ValueKey(_activeAudio!['audio']),
                   title: _activeAudio!['judul'] ?? 'Audio Dzikir',
                   audioUrl: _activeAudio!['audio'] as String,
+                  repeatCount: ((_activeAudio!['target'] ?? 1) as num).toInt(),
                 ),
               ],
             ),

@@ -6,10 +6,16 @@ class FloatingAudioPlayer extends StatefulWidget {
   final String title;
   final String audioUrl;
 
+  /// Berapa kali audio diputar penuh sebelum berhenti sendiri.
+  ///
+  /// Contoh: dzikir yang targetnya 3 kali diberi nilai 3.
+  final int repeatCount;
+
   const FloatingAudioPlayer({
     super.key,
     required this.title,
     required this.audioUrl,
+    this.repeatCount = 1,
   });
 
   @override
@@ -22,6 +28,13 @@ class _FloatingAudioPlayerState extends State<FloatingAudioPlayer> {
   Duration _position = Duration.zero;
   bool _isPlaying = false;
   bool _isLoading = true;
+
+  /// Jumlah putaran yang sudah selesai dari total [FloatingAudioPlayer.repeatCount].
+  int _completedLoops = 0;
+
+  /// Benar kalau seluruh putaran sudah tuntas (siap diulang dari awal saat
+  /// tombol play ditekan lagi).
+  bool _finished = false;
 
   @override
   void initState() {
@@ -49,15 +62,28 @@ class _FloatingAudioPlayerState extends State<FloatingAudioPlayer> {
           setState(() => _isPlaying = state == PlayerState.playing);
         }
       });
-      _player.onPlayerComplete.listen((_) {
-        if (mounted) {
-          setState(() {
-            _isPlaying = false;
-            _position = Duration.zero;
-          });
+      _player.onPlayerComplete.listen((_) async {
+        if (!mounted) return;
+        _completedLoops++;
+        if (_completedLoops < widget.repeatCount) {
+          // Belum mencapai target: ulangi dari awal.
+          await _player.seek(Duration.zero);
+          await _player.resume();
+        } else {
+          _completedLoops = 0;
+          _finished = true;
+          if (mounted) {
+            setState(() {
+              _isPlaying = false;
+              _position = Duration.zero;
+            });
+          }
         }
       });
 
+      // `stop` (bukan `release`) supaya sumber audio tetap terpasang dan bisa
+      // diputar ulang manual untuk dzikir yang targetnya lebih dari 1.
+      await _player.setReleaseMode(ReleaseMode.stop);
       await _player.setSource(_resolveSource(widget.audioUrl));
       if (mounted) setState(() => _isLoading = false);
 
@@ -88,6 +114,13 @@ class _FloatingAudioPlayerState extends State<FloatingAudioPlayer> {
     if (_isPlaying) {
       await _player.pause();
     } else {
+      // Kalau seluruh putaran sudah selesai, mulai lagi dari awal dengan
+      // hitungan yang direset. Kalau cuma pause di tengah, lanjutkan.
+      if (_finished) {
+        _finished = false;
+        _completedLoops = 0;
+        await _player.seek(Duration.zero);
+      }
       await _player.resume();
     }
   }

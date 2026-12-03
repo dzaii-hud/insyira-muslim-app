@@ -32,7 +32,10 @@ publish_to: 'none'
 # otomatis; pengingat kajian rutin; mode "adzan tanpa suara" (notifikasi +
 # getar saja); dan fawaidh berformat (tebal, poin bernomor, daftar pustaka)
 # yang ditulis asatidz lewat web.
-version: 1.0.0+13
+# +14 (3 Des 2026): perbaikan login Google di iPhone (audience id_token) dan
+# audio dzikir pagi/petang (diputar mengikuti target bacaan + otomatis berhenti
+# saat discroll ke dzikir berikutnya).
+version: 1.0.0+14
 
 environment:
   sdk: ^3.10.4

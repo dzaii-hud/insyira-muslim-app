@@ -1,7 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart'
-    show debugPrint, kIsWeb, kReleaseMode;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb, kReleaseMode;
 import 'package:http/http.dart' as http;
 
 /// Konfigurasi global aplikasi Insyira.
@@ -243,6 +242,19 @@ class AppConfig {
   /// Sudah dipakai backend untuk memvalidasi token.
   static const String googleServerClientId =
       '38106971142-9r3vugu4javqak2dnvc0vu3nek2ocmvr.apps.googleusercontent.com';
+
+  /// Client ID Google tipe **iOS** — dipakai sebagai `clientId` saat membuat
+  /// `GoogleSignIn` di iOS.
+  ///
+  /// ⚠️ Di iOS, `serverClientId` saja TIDAK cukup kalau aplikasi tidak punya
+  /// `GoogleService-Info.plist`: plugin `google_sign_in` butuh `clientID` yang
+  /// tidak kosong untuk membentuk `GIDConfiguration`. Kalau kosong,
+  /// `serverClientID` ikut diabaikan sehingga id_token memakai audience client
+  /// iOS — dan backend menolaknya dengan pesan "Token Google berasal dari
+  /// aplikasi yang tidak dikenal". Nilai ini harus sama dengan `GIDClientID`
+  /// di `ios/Runner/Info.plist`.
+  static const String googleIosClientId =
+      '38106971142-i46rhtuj58kerbv5c1gl9kcq5h7f5199.apps.googleusercontent.com';
 
   /// Apakah Google Sign-In web sudah dikonfigurasi.
   static bool get hasGoogleWebClientId => googleWebClientId.trim().isNotEmpty;

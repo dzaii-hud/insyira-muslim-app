@@ -319,10 +319,15 @@ Catatan kalau nanti perlu diubah:
 1. Client iOS **terikat ke bundle ID**. Kalau bundle ID berubah, buat client
    baru — client lama tidak bisa diarahkan ke bundle ID lain.
 2. `serverClientId` di `lib/config.dart` tetap memakai client tipe **Web**
-   (`38106971142-9r3vu...`). Di iOS, plugin `google_sign_in` mengirim
-   `serverClientID` itu, sehingga `aud` pada id_token tetap client Web — yang
-   sudah ada di `GOOGLE_ALLOWED_AUDIENCES` backend. Jadi **tidak perlu** ubah
-   environment server untuk iOS.
+   (`38106971142-9r3vu...`), dan `googleIosClientId` memakai client iOS di
+   atas. Keduanya diteruskan ke `GoogleSignIn` di `login_screen.dart`
+   (`clientId` + `serverClientId`). `clientId` itu **wajib** di iOS: tanpa
+   `GoogleService-Info.plist`, plugin butuh `clientID` yang tidak kosong untuk
+   membentuk `GIDConfiguration`; kalau kosong, `serverClientID` ikut diabaikan
+   dan `aud` id_token jatuh ke client iOS → backend menolak dengan "Token
+   Google berasal dari aplikasi yang tidak dikenal". Dengan begitu `aud` tetap
+   client Web yang sudah ada di `GOOGLE_ALLOWED_AUDIENCES` backend. Jadi
+   **tidak perlu** ubah environment server untuk iOS.
 3. `deploy/ios/build-ipa.sh` sengaja berhenti kalau placeholder masih ada,
    supaya build tidak lolos dengan login Google yang rusak.
 
