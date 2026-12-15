@@ -90,6 +90,7 @@ flutter:
     - assets/fonts/
     - assets/fonts/QCF/
     - assets/dzikir.json
+    - assets/quran/
 
   fonts:
     - family: LPMQ

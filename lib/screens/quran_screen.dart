@@ -284,6 +284,18 @@ class _QuranScreenState extends State<QuranScreen> {
     if (query.isEmpty || _surahList.isEmpty) return [];
     final actions = <_QuickAction>[];
 
+    // Kata (bukan angka) bisa juga dicari di isi ayat dan mufrodatnya.
+    if (query.length >= 2 && !RegExp(r'\d').hasMatch(query)) {
+      actions.add(
+        _QuickAction(
+          icon: Icons.manage_search,
+          label: 'Cari "$query" di ayat & mufrodat',
+          subtitle: 'Terjemahan, Latin, atau Arab',
+          onTap: (context) => _bukaPencarian(context, query),
+        ),
+      );
+    }
+
     // Pola "<nama surat> <angka>" -> lompat langsung ke ayat tertentu.
     final surahAyatMatch = RegExp(
       r'^(.*[A-Za-z].*?)\s+(\d{1,3})$',
@@ -360,6 +372,18 @@ class _QuranScreenState extends State<QuranScreen> {
     }
 
     return actions;
+  }
+
+  void _bukaPencarian(BuildContext context, String kueri) {
+    context
+        .push(
+          Uri(
+            path: AppRoutes.cariQuran,
+            queryParameters: {if (kueri.isNotEmpty) 'q': kueri},
+          ).toString(),
+          extra: [for (final s in _surahList) s['namaLatin'].toString()],
+        )
+        .then((_) => _segarkanSetelahBaca());
   }
 
   void _openSurah(
@@ -457,6 +481,12 @@ class _QuranScreenState extends State<QuranScreen> {
             hintText: 'Cari Surah, Halaman, atau "Ali Imran 50"...',
             hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
             prefixIcon: const Icon(Icons.search, color: Color(0xFF707974)),
+            suffixIcon: IconButton(
+              icon: const Icon(Icons.manage_search, color: Color(0xFF003527)),
+              tooltip: 'Cari ayat & mufrodat',
+              onPressed: () =>
+                  _bukaPencarian(context, _searchController.text.trim()),
+            ),
             border: InputBorder.none,
             contentPadding: const EdgeInsets.symmetric(vertical: 16),
           ),

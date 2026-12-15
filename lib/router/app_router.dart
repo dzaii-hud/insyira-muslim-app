@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../screens/about_screen.dart';
+import '../screens/cari_quran_screen.dart';
 import '../screens/detail_surah_screen.dart';
 import '../config.dart';
 import '../screens/fawaidh_baca_screen.dart';
@@ -66,6 +67,7 @@ class AppRoutes {
   static const String googleCallback = '/auth/callback';
 
   static const String surah = '/surah';
+  static const String cariQuran = '/cari-quran';
 
   /// Halaman pemutar kajian DI DALAM aplikasi (video biasa & siaran
   /// langsung). Dipakai lewat [tontonVideo].
@@ -241,6 +243,17 @@ final GoRouter appRouter = GoRouter(
           ),
     ),
 
+    // Pencarian ayat & mufrodat. Daftar nama surah dikirim lewat `extra`.
+    GoRoute(
+      path: AppRoutes.cariQuran,
+      name: 'cari-quran',
+      builder: (context, state) => CariQuranScreen(
+        namaSurah: state.extra is List<String>
+            ? state.extra as List<String>
+            : const [],
+        kueriAwal: state.uri.queryParameters['q'] ?? '',
+      ),
+    ),
     // Alamat `/surah` tanpa nomor tidak punya arti — kembalikan ke Home
     // daripada menampilkan halaman "tidak ditemukan".
     GoRoute(
