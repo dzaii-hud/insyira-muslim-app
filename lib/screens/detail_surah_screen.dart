@@ -11,6 +11,7 @@ import '../router/app_router.dart';
 import '../services/murottal_service.dart';
 import '../services/streak_service.dart';
 import '../widgets/responsive_content.dart';
+import '../widgets/bingkai_surah.dart';
 
 class DetailSurahScreen extends StatefulWidget {
   final int nomorSurah;
@@ -1445,24 +1446,9 @@ class _DetailSurahScreenState extends State<DetailSurahScreen> {
       final name = (item.chapterNumber >= 1 && item.chapterNumber <= 114)
           ? kSurahArabicNames[item.chapterNumber - 1]
           : '';
-      return Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(top: 6, bottom: 2),
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        decoration: BoxDecoration(
-          color: const Color(0xFF003527).withOpacity(0.05),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFF003527).withOpacity(0.15)),
-        ),
-        child: Text(
-          'سورة $name',
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontFamily: 'LPMQ',
-            fontSize: 18,
-            color: Color(0xFF003527),
-          ),
-        ),
+      return Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 2),
+        child: BingkaiSurah(nama: name),
       );
     }
 
@@ -1841,7 +1827,10 @@ class MushafLine {
 
   /// Gabungkan semua glyph kata jadi satu string supaya bisa dirender
   /// dengan SATU Text widget + TextAlign.justify (mirip mushaf cetak).
-  String get renderedText => words.map((w) => w.codeV2).join();
+  ///
+  /// Antar kata diberi spasi tipis (U+2009). Tanpa itu banyak kata tampak
+  /// menempel di layar HP, mis. "وَالسَّمَاءِ" dengan "وَالطَّارِقِ".
+  String get renderedText => words.map((w) => w.codeV2).join('\u2009');
 }
 
 /// Item yang dirender di halaman mushaf — bisa baris ayat sungguhan,
