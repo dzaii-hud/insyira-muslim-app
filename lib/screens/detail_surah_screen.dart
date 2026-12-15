@@ -1446,18 +1446,20 @@ class _DetailSurahScreenState extends State<DetailSurahScreen> {
           ? kSurahArabicNames[item.chapterNumber - 1]
           : '';
       return Container(
-        margin: const EdgeInsets.symmetric(vertical: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 6, bottom: 2),
+        padding: const EdgeInsets.symmetric(vertical: 2),
         decoration: BoxDecoration(
           color: const Color(0xFF003527).withOpacity(0.05),
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: const Color(0xFF003527).withOpacity(0.15)),
         ),
         child: Text(
           'سورة $name',
+          textAlign: TextAlign.center,
           style: const TextStyle(
             fontFamily: 'LPMQ',
-            fontSize: 20,
+            fontSize: 18,
             color: Color(0xFF003527),
           ),
         ),
@@ -1466,13 +1468,13 @@ class _DetailSurahScreenState extends State<DetailSurahScreen> {
 
     if (item is BasmalahItem) {
       return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 8),
+        padding: EdgeInsets.symmetric(vertical: 2),
         child: Text(
           'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontFamily: 'LPMQ',
-            fontSize: 24,
+            fontSize: 20,
             color: Color(0xFF003527),
           ),
         ),
@@ -1625,9 +1627,7 @@ class _DetailSurahScreenState extends State<DetailSurahScreen> {
                         return Column(
                           children: [
                             Expanded(
-                              child: Column(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceEvenly,
+                              child: IsiHalamanMushaf(
                                 children: page.items
                                     .map(
                                       (item) => _buildMushafItem(
@@ -1949,6 +1949,36 @@ class MushafPageData {
     }
 
     return MushafPageData(pageNumber: pageNumber, items: items);
+  }
+}
+
+/// Isi satu halaman mushaf: baris-barisnya disebar rata memenuhi tinggi yang
+/// ada. Halaman yang memuat awal beberapa surah (judul + basmalah) bisa lebih
+/// tinggi daripada layar; kalau begitu seluruh isinya dikecilkan bersama,
+/// supaya tidak ada baris yang saling menimpa atau menabrak nomor halaman.
+class IsiHalamanMushaf extends StatelessWidget {
+  final List<Widget> children;
+
+  const IsiHalamanMushaf({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => FittedBox(
+        fit: BoxFit.scaleDown,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: constraints.maxWidth,
+            maxWidth: constraints.maxWidth,
+            minHeight: constraints.maxHeight,
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: children,
+          ),
+        ),
+      ),
+    );
   }
 }
 
